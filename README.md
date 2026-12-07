@@ -3,6 +3,7 @@
 Working examples of talking to [Axiell's EMu REST API][docs], in PHP and in
 TypeScript. Each example is a small, self-contained function with the API's
 quirks documented inline; the tests alongside them double as usage examples.
+[Usage](#usage) shows them chained together into a script.
 
 [docs]: https://help.emu.axiell.com/emurestapi/latest/
 
@@ -68,6 +69,7 @@ composer test
 | `composer test` | Runs the mocked tests. No credentials needed. |
 | `composer test:integration` | Runs the tests that hit a real EMu. |
 | `composer test:all` | Both. |
+| `composer example` | Runs [`example.php`](php/example.php) end to end against your tenant. |
 | `composer lint` | Checks formatting with [Pint](https://laravel.com/docs/pint). |
 | `composer lint:fix` | Fixes formatting. |
 
@@ -91,6 +93,128 @@ npm test
 | `npm run typecheck` | Typechecks without emitting. |
 | `npm run lint` | Lints with ESLint. |
 | `npm run format` / `npm run format:fix` | Checks / applies Prettier formatting. |
+
+## Usage
+
+Each example makes a single request. A real script chains them: authenticate
+once, then pass the token that each response hands back to the next request
+(point 3 above). The scripts below do that in each language: get a token, search
+`eparties` for people named Smith, then retrieve the first match.
+
+### PHP
+
+This is [`example.php`](php/example.php), less its header comment. Run it from
+the `php` directory with `composer example`.
+
+```php
+<?php
+
+require __DIR__ . '/vendor/autoload.php';
+
+use Dotenv\Dotenv;
+use EMuRestApi\Config;
+use EMuRestApi\Texpress\Retrieve;
+use EMuRestApi\Texpress\Search;
+use EMuRestApi\Tokens\Auth;
+
+// Report a failure as one line rather than an uncaught-exception stack trace.
+set_exception_handler(function (Throwable $e): void {
+    fwrite(STDERR, $e->getMessage() . PHP_EOL);
+    exit(1);
+});
+
+// Nothing in src/ reads .env for you, so load it before calling anything.
+Dotenv::createImmutable(__DIR__)->load();
+
+// 1. Authenticate. setToken() also takes a timeout in minutes (default 30)
+//    and renew (default true).
+$auth = new Auth();
+$auth->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
+$authToken = $auth->token();
+
+// 2. Search a module. The form parameters go in as an array.
+$found = (new Search())->resource($authToken, 'eparties', [
+    'filter' => '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}',
+    'sort' => '[{"data.NamFirst":{"order":"asc"}}]',
+    'limit' => 5,
+]);
+$authToken = $found['authToken'];
+echo "search matched {$found['data']['hits']} record(s)\n";
+
+$irn = $found['data']['matches'][0]['data']['irn']['id'] ?? null;
+if ($irn === null) {
+    exit("nothing to retrieve; try a different filter\n");
+}
+
+// 3. Retrieve that record, passing along the token the search handed back.
+//    Pass [] instead of a field list to get the whole record.
+$retrieved = (new Retrieve())->record($authToken, 'eparties', $irn, ['id', 'data.NamFullName']);
+print_r($retrieved['data']);
+
+// $retrieved['authToken'] is the token for your next request.
+```
+
+`Search::resource()` and `Retrieve::record()` both return an array with two
+keys: `data`, the decoded JSON response, and `authToken`, the token for the next
+request. They throw `InvalidArgumentException` when an argument is missing, and
+`RuntimeException` when the API can't be reached or returns an error status.
+
+### Node
+
+This is a trimmed-down [`src/index.ts`](node/src/index.ts), which you can run
+as it is with `npm run example`. To write your own, put it in `node/src` so the
+imports resolve, and run it from the `node` directory with
+`npx ts-node src/<your-file>.ts`; the `.env` file is read from the directory
+you run it in.
+
+```ts
+import { credentials } from "./config"
+import { getRecord } from "./texpress/retrieve"
+import { search } from "./texpress/search"
+import { getAuthToken } from "./tokens/auth"
+
+async function main(): Promise<void> {
+  // 1. Authenticate. getAuthToken() also takes a timeout in minutes
+  //    (default 30) and renew (default true).
+  const { user, password } = credentials()
+  let authToken = await getAuthToken(user, password)
+
+  // 2. Search a module. Each form parameter is a { key, value } pair of strings.
+  const found = await search(authToken, "eparties", [
+    { key: "filter", value: '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}' },
+    { key: "sort", value: '[{"data.NamFirst":{"order":"asc"}}]' },
+    { key: "limit", value: "5" },
+  ])
+  authToken = found.authToken
+  console.log(`search matched ${found.results.hits} record(s)`)
+
+  const irn = found.results.matches[0]?.data.irn.id
+  if (!irn) {
+    console.log("nothing to retrieve; try a different filter")
+    return
+  }
+
+  // 3. Retrieve that record, passing along the token the search handed back.
+  //    Pass [] instead of a field list to get the whole record.
+  const retrieved = await getRecord(authToken, "eparties", irn, ["id", "data.NamFullName"])
+  console.log(JSON.stringify(retrieved.record, null, 2))
+
+  // retrieved.authToken is the token for your next request.
+}
+
+main().catch((error: unknown) => {
+  console.error(error)
+  process.exitCode = 1
+})
+```
+
+`search()` resolves to `{ results, authToken }` and `getRecord()` to
+`{ record, authToken }`. The shapes of `results` and `record` are declared in
+[`src/texpress/types.ts`](node/src/texpress/types.ts) but not checked at
+runtime; add the fields you use there. Both functions throw an `Error` when an
+argument is missing or the API returns an error status, with the status and
+response body in the message. An unreachable host shows up as `fetch failed`,
+with the detail on `error.cause`.
 
 ## How the tests are organised
 

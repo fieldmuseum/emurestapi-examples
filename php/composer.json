@@ -24,6 +24,7 @@
         "test": "pest --exclude-group=integration",
         "test:integration": "pest --group=integration",
         "test:all": "pest",
+        "example": "@php example.php",
         "lint": "pint --test",
         "lint:fix": "pint"
     },
