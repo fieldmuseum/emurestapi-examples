@@ -2,14 +2,26 @@
 
 /**
  * Usage example for EMuRestApi\Tokens\Auth, exercised against a mocked API so
- * that it runs without a live EMu installation. The equivalent test against a
- * real tenant is in tests/Integration/AuthTest.php.
+ * that it runs without a live EMu installation. The equivalent tests against a
+ * real tenant are in tests/Integration/AuthTest.php.
  */
 
 use EMuRestApi\Tokens\Auth;
 use GuzzleHttp\Psr7\Response;
 
 afterEach(fn () => resetEmuApi());
+
+/**
+ * A token shaped like the API's: a JWT whose payload carries the given claims.
+ */
+function fakeToken(array $claims): string
+{
+    $segment = fn (array $value) => rtrim(strtr(base64_encode(json_encode($value)), '+/', '-_'), '=');
+
+    return 'Bearer ' . $segment(['alg' => 'HS256', 'typ' => 'JWT']) . '.' . $segment($claims) . '.signature';
+}
+
+const TOKEN_JTI = 'emu:/mymuseum/tokens/ca343114-7aa2-45a5-b3cf-9cfb1213a84e';
 
 test('setToken() reads the Bearer token from the Authorization response header', function () {
     // The token comes back in a header, not in the body.
@@ -77,4 +89,55 @@ test('setToken() complains when the response has no Authorization header', funct
 
     expect(fn () => (new Auth())->setToken('username', 'password'))
         ->toThrow(RuntimeException::class, 'Authorization header missing');
+});
+
+test('tokenId() reads the token\'s id from its jti claim', function () {
+    expect(Auth::tokenId(fakeToken(['jti' => TOKEN_JTI])))
+        ->toBe('ca343114-7aa2-45a5-b3cf-9cfb1213a84e');
+});
+
+test('tokenId() rejects something that is not a JWT, or has no jti', function () {
+    expect(fn () => Auth::tokenId('Bearer abc'))
+        ->toThrow(InvalidArgumentException::class, 'expected a JWT');
+    expect(fn () => Auth::tokenId('Bearer abc.%%%.def'))
+        ->toThrow(InvalidArgumentException::class, 'could not read the claims');
+    expect(fn () => Auth::tokenId(fakeToken(['sub' => 'emu:/mymuseum/users/barney'])))
+        ->toThrow(InvalidArgumentException::class, 'no jti claim');
+});
+
+test('signOut() deletes the token by its id, authorised by the token itself', function () {
+    $token = fakeToken(['jti' => TOKEN_JTI]);
+    $sent = mockEmuApi([
+        new Response(200, ['Authorization' => $token]),
+        new Response(200),
+    ]);
+
+    $auth = new Auth();
+    $auth->setToken('username', 'password');
+    $auth->signOut($auth->token());
+
+    $request = $sent[1]['request'];
+    expect($request->getMethod())->toBe('DELETE');
+    expect((string) $request->getUri())
+        ->toBe('http://emu.example.test:8080/mymuseum/tokens/ca343114-7aa2-45a5-b3cf-9cfb1213a84e');
+    expect($request->getHeaderLine('Authorization'))->toBe($token);
+
+    // The token is gone on the server, so Auth forgets it too.
+    expect($auth->token())->toBeNull();
+});
+
+test('signOut() rejects a missing token without sending anything', function () {
+    $sent = mockEmuApi([]);
+
+    expect(fn () => (new Auth())->signOut(''))
+        ->toThrow(InvalidArgumentException::class, 'no auth token provided!');
+    expect($sent)->toHaveCount(0);
+});
+
+test('signOut() reports a token that has already expired or been signed out', function () {
+    // The API answers 401 for a token it no longer knows.
+    mockEmuApi([new Response(401)]);
+
+    expect(fn () => (new Auth())->signOut(fakeToken(['jti' => TOKEN_JTI])))
+        ->toThrow(RuntimeException::class, 'Error signing out of emurestapi');
 });

@@ -5,7 +5,7 @@
  */
 
 import { headerSent, mockFetch, requestSent, useFakeEnv } from "../testHelpers"
-import { getRecord } from "./retrieve"
+import { getRecord, irnFromId } from "./retrieve"
 
 beforeEach(useFakeEnv)
 afterEach(() => jest.restoreAllMocks())
@@ -13,11 +13,12 @@ afterEach(() => jest.restoreAllMocks())
 const returnFields = ["id", "data.RightsAcknowledgeLocal", "data.MulDescription"]
 
 test("getRecord() returns record data", async () => {
+  // Ids come back as URIs, as they do from the API.
   const body = {
-    id: "1581099",
+    id: "emu:/mymuseum/emultimedia/1581099",
     version: 1,
     data: {
-      irn: { id: "1581099", "@controls": {} },
+      irn: { id: "emu:/mymuseum/emultimedia/1581099", "@controls": {} },
       RightsAcknowledgeLocal: "Field Museum",
       MulDescription: "A photograph of a specimen",
     },
@@ -32,7 +33,7 @@ test("getRecord() returns record data", async () => {
     returnFields,
   )
 
-  expect(record.data.irn.id).toBe("1581099")
+  expect(record.data.irn.id).toBe("emu:/mymuseum/emultimedia/1581099")
   expect(record.data.RightsAcknowledgeLocal).toBe("Field Museum")
   expect(record.data.MulDescription).toBe("A photograph of a specimen")
 
@@ -77,4 +78,12 @@ test("getRecord() reports the status and body of a failed request", async () => 
   await expect(getRecord("Bearer abc", "emultimedia", "999999999", [])).rejects.toThrow(
     /error getting record data: HTTP 404.*not found/,
   )
+})
+
+test("irnFromId() turns a record's id into the irn getRecord() takes", () => {
+  // A search match's data.irn.id, say, is a URI rather than a bare irn.
+  expect(irnFromId("emu:/mymuseum/eparties/2361")).toBe("2361")
+
+  // A bare irn passes through unchanged.
+  expect(irnFromId("2361")).toBe("2361")
 })

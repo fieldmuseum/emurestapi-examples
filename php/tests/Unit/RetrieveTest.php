@@ -12,11 +12,12 @@ use GuzzleHttp\Psr7\Response;
 afterEach(fn () => resetEmuApi());
 
 test('record() returns a response body with results', function () {
+    // Ids come back as URIs, as they do from the API.
     $record = [
-        'id' => '1',
+        'id' => 'emu:/mymuseum/ecatalogue/1',
         'version' => 1,
         'data' => [
-            'irn' => ['id' => '1'],
+            'irn' => ['id' => 'emu:/mymuseum/ecatalogue/1'],
             'SummaryData' => 'Aphelocoma californica',
             'DarGenus' => 'Aphelocoma',
             'DarSpecies' => 'californica',
@@ -85,4 +86,12 @@ test('record() reports an API error rather than swallowing it', function () {
 
     expect(fn () => (new Retrieve())->record('Bearer abc', 'ecatalogue', '999999999', []))
         ->toThrow(RuntimeException::class, 'Error retrieving from the emurestapi');
+});
+
+test('irnFromId() turns a record\'s id into the irn record() takes', function () {
+    // A search match's data.irn.id, say, is a URI rather than a bare irn.
+    expect(Retrieve::irnFromId('emu:/mymuseum/eparties/2361'))->toBe('2361');
+
+    // A bare irn passes through unchanged.
+    expect(Retrieve::irnFromId('2361'))->toBe('2361');
 });

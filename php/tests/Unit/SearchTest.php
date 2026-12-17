@@ -15,8 +15,16 @@ test('resource() returns a response body with results', function () {
     $results = [
         'hits' => 2,
         'matches' => [
-            ['id' => '1', 'version' => 1, 'data' => ['irn' => ['id' => '1'], 'NamFullName' => 'Alice Smith']],
-            ['id' => '2', 'version' => 1, 'data' => ['irn' => ['id' => '2'], 'NamFullName' => 'Bob Smith']],
+            [
+                'id' => 'emu:/mymuseum/eparties/1',
+                'version' => 1,
+                'data' => ['irn' => ['id' => 'emu:/mymuseum/eparties/1'], 'NamFullName' => 'Alice Smith'],
+            ],
+            [
+                'id' => 'emu:/mymuseum/eparties/2',
+                'version' => 1,
+                'data' => ['irn' => ['id' => 'emu:/mymuseum/eparties/2'], 'NamFullName' => 'Bob Smith'],
+            ],
         ],
     ];
 

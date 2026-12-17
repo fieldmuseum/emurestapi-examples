@@ -9,6 +9,8 @@ export interface EMuRecord {
 // Customize this to match your data
 interface RecordData {
   irn: {
+    // A URI such as "emu:/mymuseum/emultimedia/1581099", not a bare number.
+    // irnFromId() in retrieve.ts gives the irn on its own.
     id: string
     "@controls": object
   }
@@ -39,6 +41,8 @@ interface SearchMatch {
 // Customize this to match your data
 interface SearchMatchData {
   irn: {
+    // A URI such as "emu:/mymuseum/eparties/2361", not a bare number.
+    // irnFromId() in retrieve.ts gives the irn to pass to getRecord().
     id: string
     "@controls": object
   }
