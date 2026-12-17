@@ -39,10 +39,10 @@ test('setToken() reads the Bearer token from the Authorization response header',
     expect($request->getMethod())->toBe('POST');
     expect((string) $request->getUri())->toBe('http://emu.example.test:8080/mymuseum/tokens');
     expect($request->getHeaderLine('Content-Type'))->toBe('application/json');
+    // No timeout is sent unless one is asked for, so the tenant's default applies.
     expect(json_decode((string) $request->getBody(), true))->toBe([
         'username' => 'username',
         'password' => 'password',
-        'timeout' => 30,
         'renew' => true,
     ]);
 });

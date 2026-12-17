@@ -10,11 +10,15 @@
  * updated expiry time) with each request and you can just pass the new Authorization
  * header from request to request. See retrieve.ts and search.ts for how that is done.
  *
- * Sign out with signOut() when you are done. Each token holds one of the EMu
- * server's licensed concurrent sessions until it expires, and the timeout is an
- * idle time, so a script that just stops leaves its session in use for up to
- * `timeout` minutes. Do that a few times and the licence runs out: every new
- * sign-in fails with "All sessions are currently being used".
+ * You MUST sign out with signOut() every time you finish. Each token holds one
+ * of the EMu server's licensed concurrent sessions until it is signed out or
+ * expires, and the licence covers every user of the server, not just you. A
+ * script that just stops keeps its session until the token times out, and a
+ * few of those lock everyone out: every new sign-in fails with "All sessions
+ * are currently being used".
+ *
+ * Leave the timeout out unless you have a reason to change it. The server
+ * grants whatever you ask for, so a long timeout holds a session that long.
  * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#username-password
  */
 
@@ -25,7 +29,9 @@ import { REQUEST_TIMEOUT_MS, httpError, tenantUrl } from "../config"
  *
  * @param user EMu username
  * @param password EMu password
- * @param timeout Idle/elapsed time in minutes before expiry of the created token
+ * @param timeout Idle time in minutes before the token expires. Leave it out to
+ *   use the tenant's default (`timeout` in tenants.conf). The server does not
+ *   cap it, so keep it short.
  * @param renew Whether new tokens should be generated with each request
  *
  * @returns The value of the Authorization response header, e.g. "Bearer eyJ..."
@@ -33,11 +39,14 @@ import { REQUEST_TIMEOUT_MS, httpError, tenantUrl } from "../config"
 export async function getAuthToken(
   user: string,
   password: string,
-  timeout: number = 30,
+  timeout?: number,
   renew: boolean = true,
 ): Promise<string> {
   if (!user) throw new Error("no username provided!")
   if (!password) throw new Error("no password provided!")
+
+  // Send a timeout only when one was asked for, so the tenant's default applies.
+  const body = { username: user, password: password, renew: renew, timeout: timeout }
 
   const response = await fetch(tenantUrl("tokens"), {
     method: "POST",
@@ -45,7 +54,8 @@ export async function getAuthToken(
       "Content-Type": "application/json",
       Prefer: "representation=minimal",
     },
-    body: JSON.stringify({ username: user, password: password, timeout: timeout, renew: renew }),
+    // JSON.stringify drops a property whose value is undefined.
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
 

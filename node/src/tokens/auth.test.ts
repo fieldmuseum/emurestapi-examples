@@ -32,10 +32,10 @@ test("getAuthToken() reads the Bearer token from the Authorization response head
   expect(url).toBe("http://emu.example.test:8080/mymuseum/tokens")
   expect(init.method).toBe("POST")
   expect(headerSent(fetchMock, "Content-Type")).toBe("application/json")
+  // No timeout is sent unless one is asked for, so the tenant's default applies.
   expect(JSON.parse(init.body as string)).toEqual({
     username: "username",
     password: "password",
-    timeout: 30,
     renew: true,
   })
 })
