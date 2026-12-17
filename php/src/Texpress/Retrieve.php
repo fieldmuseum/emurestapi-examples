@@ -74,4 +74,23 @@ class Retrieve
             'authToken' => empty($nextToken) ? $authToken : $nextToken,
         ];
     }
+
+    /**
+     * Turns a record's id into the irn that record() takes, e.g.
+     * "emu:/mymuseum/eparties/2361" => "2361".
+     *
+     * Records come back with `id` and `data.irn.id` as URIs, not bare numbers.
+     * Passed to record() as they are, their slashes are sent encoded as %2F,
+     * and Apache in its default setup refuses such a URL with a 404 of its own
+     * before the API sees it. A bare irn passes through unchanged.
+     *
+     * @param string $id
+     *   A record id such as a search match's `data.irn.id`
+     */
+    public static function irnFromId(string $id): string
+    {
+        $slash = strrpos($id, '/');
+
+        return $slash === false ? $id : substr($id, $slash + 1);
+    }
 }

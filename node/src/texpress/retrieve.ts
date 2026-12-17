@@ -56,3 +56,18 @@ export async function getRecord(
     authToken: response.headers.get("Authorization") ?? authToken,
   }
 }
+
+/**
+ * Turns a record's id into the irn that getRecord() takes, e.g.
+ * "emu:/mymuseum/eparties/2361" => "2361".
+ *
+ * Records come back with `id` and `data.irn.id` as URIs, not bare numbers.
+ * Passed to getRecord() as they are, their slashes are sent encoded as %2F,
+ * and Apache in its default setup refuses such a URL with a 404 of its own
+ * before the API sees it. A bare irn passes through unchanged.
+ *
+ * @param id A record id such as a search match's `data.irn.id`
+ */
+export function irnFromId(id: string): string {
+  return id.slice(id.lastIndexOf("/") + 1)
+}

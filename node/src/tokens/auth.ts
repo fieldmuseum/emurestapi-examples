@@ -9,6 +9,12 @@
  * options. If renew is set to true, then new auth tokens will be generated (with
  * updated expiry time) with each request and you can just pass the new Authorization
  * header from request to request. See retrieve.ts and search.ts for how that is done.
+ *
+ * Sign out with signOut() when you are done. Each token holds one of the EMu
+ * server's licensed concurrent sessions until it expires, and the timeout is an
+ * idle time, so a script that just stops leaves its session in use for up to
+ * `timeout` minutes. Do that a few times and the licence runs out: every new
+ * sign-in fails with "All sessions are currently being used".
  * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#username-password
  */
 
@@ -55,4 +61,65 @@ export async function getAuthToken(
   }
 
   return authToken
+}
+
+/**
+ * Reads a token's id from its `jti` claim, e.g. "emu:/mymuseum/tokens/ca34...7a2"
+ * => "ca34...7a2". That id is what DELETE /{tenant}/tokens/{id} takes.
+ *
+ * A JWT is three base64url segments, header.payload.signature, and the payload
+ * is plain JSON. Nothing here checks the signature; that is the API's job.
+ *
+ * @param authToken An Authorization header value, e.g. "Bearer eyJ..."
+ */
+export function tokenId(authToken: string): string {
+  const payload = authToken.replace(/^Bearer\s+/i, "").split(".")[1]
+  if (!payload) throw new Error("expected a JWT (header.payload.signature) in the auth token")
+
+  let claims: { jti?: unknown }
+  try {
+    claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))
+  } catch {
+    throw new Error("could not read the claims in the auth token")
+  }
+
+  const jti = claims.jti
+  if (typeof jti !== "string" || !jti.includes("/tokens/")) {
+    throw new Error("the auth token has no jti claim naming its id")
+  }
+
+  return jti.slice(jti.lastIndexOf("/") + 1)
+}
+
+/**
+ * Signs out: deletes the token on the server, which ends its EMu session and
+ * frees that session for someone else. The token stops working straight away.
+ *
+ * Pass the most recent token you have. With renew enabled each response hands
+ * back a new token, so that is the one from your last request.
+ *
+ * Only ever delete a token by its id. The API also has DELETE /{tenant}/tokens,
+ * with no id, which deletes all of the caller's tokens, and when the caller is
+ * the tenant's admin account, every token in the tenant: it signs out every
+ * user at once.
+ * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#delete
+ *
+ * @param authToken An Authorization header value from getAuthToken(), or from a
+ *   later response when the token was created with renew enabled
+ */
+export async function signOut(authToken: string): Promise<void> {
+  if (!authToken) throw new Error("no authToken provided!")
+
+  const response = await fetch(tenantUrl("tokens", tokenId(authToken)), {
+    method: "DELETE",
+    headers: {
+      Authorization: authToken,
+      Prefer: "representation=minimal",
+    },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+
+  if (!response.ok) {
+    throw await httpError("error signing out", response)
+  }
 }

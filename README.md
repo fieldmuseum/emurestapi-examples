@@ -14,6 +14,7 @@ quirks documented inline; the tests alongside them double as usage examples.
 | Authorization (JWT) | [`src/Tokens/Auth.php`](php/src/Tokens/Auth.php) | [`src/tokens/auth.ts`](node/src/tokens/auth.ts) |
 | Retrieve a single record | [`src/Texpress/Retrieve.php`](php/src/Texpress/Retrieve.php) | [`src/texpress/retrieve.ts`](node/src/texpress/retrieve.ts) |
 | Search a module | [`src/Texpress/Search.php`](php/src/Texpress/Search.php) | [`src/texpress/search.ts`](node/src/texpress/search.ts) |
+| Sign out (delete a token) | [`src/Tokens/Auth.php`](php/src/Tokens/Auth.php) | [`src/tokens/auth.ts`](node/src/tokens/auth.ts) |
 
 Not implemented yet, in either language:
 
@@ -21,7 +22,7 @@ Not implemented yet, in either language:
 - Edit
 - Delete
 
-## Three things worth knowing
+## Four things worth knowing
 
 These cost us time, so they are called out here as well as in the code.
 
@@ -39,8 +40,20 @@ These cost us time, so they are called out here as well as in the code.
    instead of authenticating again — the retrieve and search examples return it
    alongside the data for exactly this reason.
 
+4. **Sign out when you are done.** Every token holds one of the EMu server's
+   licensed concurrent sessions until it expires, and the timeout is an idle
+   time. A script that just stops keeps its session for up to `timeout`
+   minutes; a few of those and every new sign-in fails with "All sessions are
+   currently being used". Sign out with [`DELETE /{tenant}/tokens/{id}`][delete],
+   which ends the session at once. The token's id is its `jti` claim, and it
+   stays the same when `renew` hands you a new token, so sign out with the
+   latest one. Never use the other form, `DELETE /{tenant}/tokens` with no id:
+   it deletes all of the caller's tokens, and when the caller is the tenant's
+   admin account it signs out every user of the tenant.
+
 [search]: https://help.emu.axiell.com/emurestapi/latest/04-Resources-Texpress.html#search
 [override]: https://help.emu.axiell.com/emurestapi/latest/05-Appendices-Override.html
+[delete]: https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#delete
 
 ## Setup
 
@@ -98,8 +111,9 @@ npm test
 
 Each example makes a single request. A real script chains them: authenticate
 once, then pass the token that each response hands back to the next request
-(point 3 above). The scripts below do that in each language: get a token, search
-`eparties` for people named Smith, then retrieve the first match.
+(point 3 above), and sign out at the end (point 4). The scripts below do that
+in each language: get a token, search `eparties` for people named Smith,
+retrieve the first match, then sign out.
 
 ### PHP
 
@@ -132,32 +146,50 @@ $auth = new Auth();
 $auth->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
 $authToken = $auth->token();
 
-// 2. Search a module. The form parameters go in as an array.
-$found = (new Search())->resource($authToken, 'eparties', [
-    'filter' => '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}',
-    'sort' => '[{"data.NamFirst":{"order":"asc"}}]',
-    'limit' => 5,
-]);
-$authToken = $found['authToken'];
-echo "search matched {$found['data']['hits']} record(s)\n";
+try {
+    // 2. Search a module. The form parameters go in as an array.
+    $found = (new Search())->resource($authToken, 'eparties', [
+        'filter' => '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}',
+        'sort' => '[{"data.NamFirst":{"order":"asc"}}]',
+        'limit' => 5,
+    ]);
+    $authToken = $found['authToken'];
+    echo "search matched {$found['data']['hits']} record(s)\n";
 
-$irn = $found['data']['matches'][0]['data']['irn']['id'] ?? null;
-if ($irn === null) {
-    exit("nothing to retrieve; try a different filter\n");
+    $id = $found['data']['matches'][0]['data']['irn']['id'] ?? null;
+    if ($id === null) {
+        echo "nothing to retrieve; try a different filter\n";
+    } else {
+        // 3. Retrieve that record, passing along the token the search handed back.
+        //    The match's id is a URI such as "emu:/mymuseum/eparties/2361", so
+        //    take the irn off the end of it. Pass [] instead of a field list to
+        //    get the whole record.
+        $irn = Retrieve::irnFromId($id);
+        $retrieved = (new Retrieve())->record($authToken, 'eparties', $irn, ['id', 'data.NamFullName']);
+        $authToken = $retrieved['authToken'];
+        print_r($retrieved['data']);
+    }
+} finally {
+    // 4. Sign out, even when something above failed. The token holds one of the
+    //    EMu licence's concurrent sessions until it is signed out or expires, so
+    //    a script that just stops keeps that session in use. (exit() would skip
+    //    this block, which is why the "nothing to retrieve" case does not use it.)
+    $auth->signOut($authToken);
+    echo "signed out\n";
 }
-
-// 3. Retrieve that record, passing along the token the search handed back.
-//    Pass [] instead of a field list to get the whole record.
-$retrieved = (new Retrieve())->record($authToken, 'eparties', $irn, ['id', 'data.NamFullName']);
-print_r($retrieved['data']);
-
-// $retrieved['authToken'] is the token for your next request.
 ```
 
 `Search::resource()` and `Retrieve::record()` both return an array with two
 keys: `data`, the decoded JSON response, and `authToken`, the token for the next
-request. They throw `InvalidArgumentException` when an argument is missing, and
-`RuntimeException` when the API can't be reached or returns an error status.
+request. A search match's `data.irn.id` is a URI such as
+`emu:/mymuseum/eparties/2361`; `Retrieve::irnFromId()` gives the irn that
+`record()` takes. `Auth::signOut()` takes the latest token. They all throw
+`InvalidArgumentException` when an argument is missing, and `RuntimeException`
+when the API can't be reached or returns an error status.
+
+The sign-out goes in a `finally` block so that it runs even when a request
+fails. Note that `exit()` skips `finally` blocks in PHP, so don't exit from
+inside the `try`.
 
 ### Node
 
@@ -169,9 +201,9 @@ you run it in.
 
 ```ts
 import { credentials } from "./config"
-import { getRecord } from "./texpress/retrieve"
+import { getRecord, irnFromId } from "./texpress/retrieve"
 import { search } from "./texpress/search"
-import { getAuthToken } from "./tokens/auth"
+import { getAuthToken, signOut } from "./tokens/auth"
 
 async function main(): Promise<void> {
   // 1. Authenticate. getAuthToken() also takes a timeout in minutes
@@ -179,27 +211,34 @@ async function main(): Promise<void> {
   const { user, password } = credentials()
   let authToken = await getAuthToken(user, password)
 
-  // 2. Search a module. Each form parameter is a { key, value } pair of strings.
-  const found = await search(authToken, "eparties", [
-    { key: "filter", value: '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}' },
-    { key: "sort", value: '[{"data.NamFirst":{"order":"asc"}}]' },
-    { key: "limit", value: "5" },
-  ])
-  authToken = found.authToken
-  console.log(`search matched ${found.results.hits} record(s)`)
+  try {
+    // 2. Search a module. Each form parameter is a { key, value } pair of strings.
+    const found = await search(authToken, "eparties", [
+      { key: "filter", value: '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}' },
+      { key: "sort", value: '[{"data.NamFirst":{"order":"asc"}}]' },
+      { key: "limit", value: "5" },
+    ])
+    authToken = found.authToken
+    console.log(`search matched ${found.results.hits} record(s)`)
 
-  const irn = found.results.matches[0]?.data.irn.id
-  if (!irn) {
-    console.log("nothing to retrieve; try a different filter")
-    return
+    const id = found.results.matches[0]?.data.irn.id
+    if (!id) {
+      console.log("nothing to retrieve; try a different filter")
+      return
+    }
+
+    // 3. Retrieve that record, passing along the token the search handed back.
+    //    The id is a URI such as "emu:/mymuseum/eparties/2361"; irnFromId()
+    //    takes the irn off the end. Pass [] instead of a field list to get the
+    //    whole record.
+    const irn = irnFromId(id)
+    const retrieved = await getRecord(authToken, "eparties", irn, ["id", "data.NamFullName"])
+    authToken = retrieved.authToken
+    console.log(JSON.stringify(retrieved.record, null, 2))
+  } finally {
+    // 4. Sign out with the latest token, even when a request above failed.
+    await signOut(authToken)
   }
-
-  // 3. Retrieve that record, passing along the token the search handed back.
-  //    Pass [] instead of a field list to get the whole record.
-  const retrieved = await getRecord(authToken, "eparties", irn, ["id", "data.NamFullName"])
-  console.log(JSON.stringify(retrieved.record, null, 2))
-
-  // retrieved.authToken is the token for your next request.
 }
 
 main().catch((error: unknown) => {
@@ -209,7 +248,10 @@ main().catch((error: unknown) => {
 ```
 
 `search()` resolves to `{ results, authToken }` and `getRecord()` to
-`{ record, authToken }`. The shapes of `results` and `record` are declared in
+`{ record, authToken }`; `signOut()` takes the latest `authToken`. A search
+match's `data.irn.id` is a URI such as `emu:/mymuseum/eparties/2361`;
+`irnFromId()` gives the irn that `getRecord()` takes. The shapes of `results`
+and `record` are declared in
 [`src/texpress/types.ts`](node/src/texpress/types.ts) but not checked at
 runtime; add the fields you use there. Both functions throw an `Error` when an
 argument is missing or the API returns an error status, with the status and

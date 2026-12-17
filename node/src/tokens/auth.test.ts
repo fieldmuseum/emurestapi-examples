@@ -1,11 +1,20 @@
 /**
- * Usage example for getAuthToken(), exercised against a mocked fetch so that it
- * runs without a live EMu installation. The equivalent test against a real
- * tenant is in auth.integration.test.ts.
+ * Usage examples for getAuthToken() and signOut(), exercised against a mocked
+ * fetch so that they run without a live EMu installation. The equivalent tests
+ * against a real tenant are in auth.integration.test.ts.
  */
 
 import { headerSent, mockFetch, requestSent, useFakeEnv } from "../testHelpers"
-import { getAuthToken } from "./auth"
+import { getAuthToken, signOut, tokenId } from "./auth"
+
+/** A token shaped like the API's: a JWT whose payload carries the given claims. */
+function fakeToken(claims: object): string {
+  const segment = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url")
+
+  return `Bearer ${segment({ alg: "HS256", typ: "JWT" })}.${segment(claims)}.signature`
+}
+
+const token = fakeToken({ jti: "emu:/mymuseum/tokens/ca343114-7aa2-45a5-b3cf-9cfb1213a84e" })
 
 beforeEach(useFakeEnv)
 afterEach(() => jest.restoreAllMocks())
@@ -76,4 +85,41 @@ test("getAuthToken() omits the port when none is configured", async () => {
   await getAuthToken("username", "password")
 
   expect(requestSent(fetchMock).url).toBe("http://emu.example.test/mymuseum/tokens")
+})
+
+test("tokenId() reads the token's id from its jti claim", () => {
+  expect(tokenId(token)).toBe("ca343114-7aa2-45a5-b3cf-9cfb1213a84e")
+})
+
+test("tokenId() rejects something that is not a JWT, or has no jti", () => {
+  expect(() => tokenId("Bearer abc")).toThrow("expected a JWT")
+  expect(() => tokenId("Bearer abc.%%%.def")).toThrow("could not read the claims")
+  expect(() => tokenId(fakeToken({ sub: "emu:/mymuseum/users/barney" }))).toThrow("no jti claim")
+})
+
+test("signOut() deletes the token by its id, authorised by the token itself", async () => {
+  const fetchMock = mockFetch({ status: 200 })
+
+  await signOut(token)
+
+  const { url, init } = requestSent(fetchMock)
+  expect(url).toBe(
+    "http://emu.example.test:8080/mymuseum/tokens/ca343114-7aa2-45a5-b3cf-9cfb1213a84e",
+  )
+  expect(init.method).toBe("DELETE")
+  expect(headerSent(fetchMock, "Authorization")).toBe(token)
+})
+
+test("signOut() rejects a missing token without sending anything", async () => {
+  const fetchMock = mockFetch()
+
+  await expect(signOut("")).rejects.toThrow("no authToken provided!")
+  expect(fetchMock).not.toHaveBeenCalled()
+})
+
+test("signOut() reports a token that has already expired or been signed out", async () => {
+  // The API answers 401 for a token it no longer knows.
+  mockFetch({ status: 401 })
+
+  await expect(signOut(token)).rejects.toThrow(/error signing out: HTTP 401/)
 })

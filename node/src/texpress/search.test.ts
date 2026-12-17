@@ -22,19 +22,19 @@ test("search() queries a resource for record data", async () => {
     hits: 2,
     matches: [
       {
-        id: "1",
+        id: "emu:/mymuseum/eparties/1",
         version: 1,
         data: {
-          irn: { id: "1", "@controls": {} },
+          irn: { id: "emu:/mymuseum/eparties/1", "@controls": {} },
           NamFullName: "Alice Smith",
           NamBriefName: "A Smith",
         },
       },
       {
-        id: "2",
+        id: "emu:/mymuseum/eparties/2",
         version: 1,
         data: {
-          irn: { id: "2", "@controls": {} },
+          irn: { id: "emu:/mymuseum/eparties/2", "@controls": {} },
           NamFullName: "Bob Smith",
           NamBriefName: "B Smith",
         },

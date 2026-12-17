@@ -1,8 +1,9 @@
 <?php
 
 /**
- * A runnable end-to-end example: get a token, search a module, then read one of
- * the records that came back, passing the refreshed token along as you go.
+ * A runnable end-to-end example: get a token, search a module, read one of the
+ * records that came back, passing the refreshed token along as you go, then
+ * sign out.
  *
  * Copy .env.example to .env and fill it in, then run: composer example
  */
@@ -30,23 +31,34 @@ $auth = new Auth();
 $auth->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
 $authToken = $auth->token();
 
-// 2. Search a module. The form parameters go in as an array.
-$found = (new Search())->resource($authToken, 'eparties', [
-    'filter' => '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}',
-    'sort' => '[{"data.NamFirst":{"order":"asc"}}]',
-    'limit' => 5,
-]);
-$authToken = $found['authToken'];
-echo "search matched {$found['data']['hits']} record(s)\n";
+try {
+    // 2. Search a module. The form parameters go in as an array.
+    $found = (new Search())->resource($authToken, 'eparties', [
+        'filter' => '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}',
+        'sort' => '[{"data.NamFirst":{"order":"asc"}}]',
+        'limit' => 5,
+    ]);
+    $authToken = $found['authToken'];
+    echo "search matched {$found['data']['hits']} record(s)\n";
 
-$irn = $found['data']['matches'][0]['data']['irn']['id'] ?? null;
-if ($irn === null) {
-    exit("nothing to retrieve; try a different filter\n");
+    $id = $found['data']['matches'][0]['data']['irn']['id'] ?? null;
+    if ($id === null) {
+        echo "nothing to retrieve; try a different filter\n";
+    } else {
+        // 3. Retrieve that record, passing along the token the search handed back.
+        //    The match's id is a URI such as "emu:/mymuseum/eparties/2361", so
+        //    take the irn off the end of it. Pass [] instead of a field list to
+        //    get the whole record.
+        $irn = Retrieve::irnFromId($id);
+        $retrieved = (new Retrieve())->record($authToken, 'eparties', $irn, ['id', 'data.NamFullName']);
+        $authToken = $retrieved['authToken'];
+        print_r($retrieved['data']);
+    }
+} finally {
+    // 4. Sign out, even when something above failed. The token holds one of the
+    //    EMu licence's concurrent sessions until it is signed out or expires, so
+    //    a script that just stops keeps that session in use. (exit() would skip
+    //    this block, which is why the "nothing to retrieve" case does not use it.)
+    $auth->signOut($authToken);
+    echo "signed out\n";
 }
-
-// 3. Retrieve that record, passing along the token the search handed back.
-//    Pass [] instead of a field list to get the whole record.
-$retrieved = (new Retrieve())->record($authToken, 'eparties', $irn, ['id', 'data.NamFullName']);
-print_r($retrieved['data']);
-
-// $retrieved['authToken'] is the token for your next request.
