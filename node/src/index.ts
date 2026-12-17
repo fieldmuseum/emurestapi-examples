@@ -16,7 +16,8 @@ async function main(): Promise<void> {
   const { user, password } = credentials()
 
   // 1. Authenticate. `renew` is on by default, so every response from here on
-  //    carries a fresh token with an updated expiry.
+  //    carries a fresh token with an updated expiry. No timeout is passed, so
+  //    the tenant's default applies.
   let authToken = await getAuthToken(user, password)
   console.log("got a token:", `${authToken.slice(0, 20)}...`)
 

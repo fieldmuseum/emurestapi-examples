@@ -12,11 +12,15 @@
  * updated expiry time) with each request and you can just pass the new Authorization
  * header from request to request. See Retrieve.php and Search.php for how that is done.
  *
- * Sign out with signOut() when you are done. Each token holds one of the EMu
- * server's licensed concurrent sessions until it expires, and the timeout is an
- * idle time, so a script that just stops leaves its session in use for up to
- * `timeout` minutes. Do that a few times and the licence runs out: every new
- * sign-in fails with "All sessions are currently being used".
+ * You MUST sign out with signOut() every time you finish. Each token holds one
+ * of the EMu server's licensed concurrent sessions until it is signed out or
+ * expires, and the licence covers every user of the server, not just you. A
+ * script that just stops keeps its session until the token times out, and a
+ * few of those lock everyone out: every new sign-in fails with "All sessions
+ * are currently being used".
+ *
+ * Leave the timeout out unless you have a reason to change it. The server
+ * grants whatever you ask for, so a long timeout holds a session that long.
  * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#username-password
  */
 
@@ -48,15 +52,17 @@ class Auth
      *
      * @param string $username
      * @param string $password
-     * @param int $timeout
-     *   Idle/elapsed time in minutes before expiry of the created token
+     * @param int|null $timeout
+     *   Idle time in minutes before the token expires. Leave it out to use the
+     *   tenant's default (`timeout` in tenants.conf). The server does not cap
+     *   it, so keep it short.
      * @param bool $renew
      *   Whether new tokens should be generated with each request
      *
      * @throws InvalidArgumentException When a username or password is missing
      * @throws RuntimeException When the API cannot be reached or rejects the request
      */
-    public function setToken(string $username, string $password, int $timeout = 30, bool $renew = true): void
+    public function setToken(string $username, string $password, ?int $timeout = null, bool $renew = true): void
     {
         if (empty($username)) {
             throw new InvalidArgumentException("no username provided!");
@@ -73,9 +79,13 @@ class Auth
         $bodyData = [
             'username' => $username,
             'password' => $password,
-            'timeout' => $timeout,
             'renew' => $renew,
         ];
+
+        // Send a timeout only when one was asked for, so the tenant's default applies.
+        if ($timeout !== null) {
+            $bodyData['timeout'] = $timeout;
+        }
 
         $endpoint = Config::tenantPath('tokens');
 

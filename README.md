@@ -5,6 +5,15 @@ TypeScript. Each example is a small, self-contained function with the API's
 quirks documented inline; the tests alongside them double as usage examples.
 [Usage](#usage) shows them chained together into a script.
 
+> [!IMPORTANT]
+> **You must sign out every time you finish using the API.** Every token holds
+> one of the EMu server's licensed sessions until it is signed out or expires,
+> and those sessions are shared by everyone who uses the server. A script that
+> signs in and never signs out can lock every other user out. Sign in once,
+> reuse the token, and sign out with `DELETE /{tenant}/tokens/{id}` when you are
+> done. Point 4 under [Four things worth knowing](#four-things-worth-knowing)
+> has the details.
+
 [docs]: https://help.emu.axiell.com/emurestapi/latest/
 
 ## What's covered
@@ -40,12 +49,14 @@ These cost us time, so they are called out here as well as in the code.
    instead of authenticating again — the retrieve and search examples return it
    alongside the data for exactly this reason.
 
-4. **Sign out when you are done.** Every token holds one of the EMu server's
-   licensed concurrent sessions until it expires, and the timeout is an idle
-   time. A script that just stops keeps its session for up to `timeout`
-   minutes; a few of those and every new sign-in fails with "All sessions are
-   currently being used". Sign out with [`DELETE /{tenant}/tokens/{id}`][delete],
-   which ends the session at once. The token's id is its `jti` claim, and it
+4. **You must sign out every time you finish.** Every token holds one of the
+   EMu server's licensed concurrent sessions until it is signed out or expires,
+   and the licence is shared by everyone who uses the server. A script that
+   just stops keeps its session until the token times out; a few of those and
+   every new sign-in fails with "All sessions are currently being used". The
+   server grants whatever `timeout` a client asks for, so these examples leave
+   it out and the tenant's default applies. Sign out with
+   [`DELETE /{tenant}/tokens/{id}`][delete], which ends the session at once. The token's id is its `jti` claim, and it
    stays the same when `renew` hands you a new token, so sign out with the
    latest one. Never use the other form, `DELETE /{tenant}/tokens` with no id:
    it deletes all of the caller's tokens, and when the caller is the tenant's
@@ -140,8 +151,8 @@ set_exception_handler(function (Throwable $e): void {
 // Nothing in src/ reads .env for you, so load it before calling anything.
 Dotenv::createImmutable(__DIR__)->load();
 
-// 1. Authenticate. setToken() also takes a timeout in minutes (default 30)
-//    and renew (default true).
+// 1. Authenticate. setToken() also takes a timeout in minutes (by default
+//    the tenant's own) and renew (default true).
 $auth = new Auth();
 $auth->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
 $authToken = $auth->token();
@@ -206,8 +217,8 @@ import { search } from "./texpress/search"
 import { getAuthToken, signOut } from "./tokens/auth"
 
 async function main(): Promise<void> {
-  // 1. Authenticate. getAuthToken() also takes a timeout in minutes
-  //    (default 30) and renew (default true).
+  // 1. Authenticate. getAuthToken() also takes a timeout in minutes (by
+  //    default the tenant's own) and renew (default true).
   const { user, password } = credentials()
   let authToken = await getAuthToken(user, password)
 

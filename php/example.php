@@ -25,8 +25,8 @@ set_exception_handler(function (Throwable $e): void {
 // Nothing in src/ reads .env for you, so load it before calling anything.
 Dotenv::createImmutable(__DIR__)->load();
 
-// 1. Authenticate. setToken() also takes a timeout in minutes (default 30)
-//    and renew (default true).
+// 1. Authenticate. setToken() also takes a timeout in minutes (by default
+//    the tenant's own) and renew (default true).
 $auth = new Auth();
 $auth->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
 $authToken = $auth->token();
