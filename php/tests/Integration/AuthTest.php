@@ -18,18 +18,27 @@ afterEach(function () {
     }
 });
 
-test('test that token() returns an Authorization bearer token', function () {
+test('test that setToken() signs in with a username and password', function () {
     $auth = new Auth();
     $auth->setToken($_ENV['EMUAPI_USER'], $_ENV['EMUAPI_PASSWORD']);
     $authToken = $this->authToken = $auth->token();
 
     expect($authToken)->not->toBeEmpty();
     expect($authToken)->toContain('Bearer');
-})->group('integration')->skip(fn () => missingLiveCredentials(), NO_LIVE_CREDENTIALS);
+})->group('integration')->skip(fn () => missingLiveCredentials() || missingPassword(), NO_LIVE_CREDENTIALS);
+
+test('test that setTokenWithPasscode() signs in with a passcode', function () {
+    $auth = new Auth();
+    $auth->setTokenWithPasscode($_ENV['EMUAPI_PASSCODE']);
+    $authToken = $this->authToken = $auth->token();
+
+    expect($authToken)->not->toBeEmpty();
+    expect($authToken)->toContain('Bearer');
+})->group('integration')->skip(fn () => missingLiveCredentials() || missingPasscode(), NO_LIVE_CREDENTIALS);
 
 test('test that signOut() ends the token\'s session', function () {
     $auth = new Auth();
-    $auth->setToken($_ENV['EMUAPI_USER'], $_ENV['EMUAPI_PASSWORD']);
+    $auth->signIn();
     $authToken = $auth->token();
 
     $auth->signOut($authToken);

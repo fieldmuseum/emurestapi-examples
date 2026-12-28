@@ -54,7 +54,16 @@ export function tenantUrl(...segments: string[]): string {
   return `${baseUrl()}/${path}`
 }
 
-/** The username/password used by the token examples. */
+/**
+ * The passcode the token examples sign in with, or undefined when
+ * EMUAPI_PASSCODE is not set. When it is set, the examples use it instead of
+ * EMUAPI_USER and EMUAPI_PASSWORD.
+ */
+export function configuredPasscode(): string | undefined {
+  return process.env.EMUAPI_PASSCODE || undefined
+}
+
+/** The username/password the token examples sign in with when no passcode is set. */
 export function credentials(): { user: string; password: string } {
   return {
     user: required("EMUAPI_USER"),

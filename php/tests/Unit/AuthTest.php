@@ -91,6 +91,83 @@ test('setToken() complains when the response has no Authorization header', funct
         ->toThrow(RuntimeException::class, 'Authorization header missing');
 });
 
+test('setTokenWithPasscode() sends the passcode in place of a username and password', function () {
+    $sent = mockEmuApi([
+        new Response(200, ['Authorization' => 'Bearer header.payload.signature']),
+    ]);
+
+    $auth = new Auth();
+    $auth->setTokenWithPasscode('bXlwYXNzY29kZQ==');
+
+    expect($auth->token())->toBe('Bearer header.payload.signature');
+
+    $request = $sent[0]['request'];
+    expect($request->getMethod())->toBe('POST');
+    expect((string) $request->getUri())->toBe('http://emu.example.test:8080/mymuseum/tokens');
+    expect(json_decode((string) $request->getBody(), true))->toBe([
+        'passcode' => 'bXlwYXNzY29kZQ==',
+        'renew' => true,
+    ]);
+});
+
+test('setTokenWithPasscode() passes the timeout and renew options through', function () {
+    $sent = mockEmuApi([new Response(200, ['Authorization' => 'Bearer abc'])]);
+
+    (new Auth())->setTokenWithPasscode('bXlwYXNzY29kZQ==', timeout: 5, renew: false);
+
+    expect(json_decode((string) $sent[0]['request']->getBody(), true))
+        ->toMatchArray(['timeout' => 5, 'renew' => false]);
+});
+
+test('setTokenWithPasscode() rejects a missing passcode without sending anything', function () {
+    $sent = mockEmuApi([]);
+
+    expect(fn () => (new Auth())->setTokenWithPasscode(''))
+        ->toThrow(InvalidArgumentException::class, 'no passcode provided!');
+    expect($sent)->toHaveCount(0);
+});
+
+test('setTokenWithPasscode() reports a refused passcode', function () {
+    // An expired passcode, or one missing from passcodes.accept, gets a 403.
+    mockEmuApi([new Response(403, [], '{"error":"passcode refused"}')]);
+
+    expect(fn () => (new Auth())->setTokenWithPasscode('bXlwYXNzY29kZQ=='))
+        ->toThrow(RuntimeException::class, 'Error getting emurestapi auth token');
+});
+
+test('signIn() uses EMUAPI_PASSCODE when it is set', function () {
+    $sent = mockEmuApi([new Response(200, ['Authorization' => 'Bearer abc'])]);
+    $_ENV['EMUAPI_PASSCODE'] = 'bXlwYXNzY29kZQ==';
+
+    (new Auth())->signIn();
+
+    expect(json_decode((string) $sent[0]['request']->getBody(), true))->toBe([
+        'passcode' => 'bXlwYXNzY29kZQ==',
+        'renew' => true,
+    ]);
+});
+
+test('signIn() uses EMUAPI_USER and EMUAPI_PASSWORD when there is no passcode', function () {
+    $sent = mockEmuApi([new Response(200, ['Authorization' => 'Bearer abc'])]);
+
+    (new Auth())->signIn();
+
+    expect(json_decode((string) $sent[0]['request']->getBody(), true))->toBe([
+        'username' => 'username',
+        'password' => 'password',
+        'renew' => true,
+    ]);
+});
+
+test('signIn() says what is missing when there is neither', function () {
+    $sent = mockEmuApi([]);
+    unset($_ENV['EMUAPI_USER']);
+
+    expect(fn () => (new Auth())->signIn())
+        ->toThrow(RuntimeException::class, 'missing EMUAPI_USER!');
+    expect($sent)->toHaveCount(0);
+});
+
 test('tokenId() reads the token\'s id from its jti claim', function () {
     expect(Auth::tokenId(fakeToken(['jti' => TOKEN_JTI])))
         ->toBe('ca343114-7aa2-45a5-b3cf-9cfb1213a84e');

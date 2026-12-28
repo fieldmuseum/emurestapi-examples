@@ -5,7 +5,7 @@
  */
 
 import { hasLiveCredentials } from "../testHelpers"
-import { getAuthToken, signOut } from "../tokens/auth"
+import { signIn, signOut } from "../tokens/auth"
 import type { SearchParam } from "./types"
 import { search } from "./search"
 
@@ -21,10 +21,7 @@ describeLive("against a live EMu", () => {
   })
 
   test("search() queries a resource for record data", async () => {
-    authToken = await getAuthToken(
-      process.env.EMUAPI_USER as string,
-      process.env.EMUAPI_PASSWORD as string,
-    )
+    authToken = await signIn()
 
     const query: SearchParam[] = [
       { key: "filter", value: '{"AND":[{"data.NamLast":{"exact":{"value": "Smith"}}}]}' },

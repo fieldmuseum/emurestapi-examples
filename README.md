@@ -21,6 +21,7 @@ quirks documented inline; the tests alongside them double as usage examples.
 | Operation | PHP | Node |
 | --- | --- | --- |
 | Authorization (JWT) | [`src/Tokens/Auth.php`](php/src/Tokens/Auth.php) | [`src/tokens/auth.ts`](node/src/tokens/auth.ts) |
+| Authorization with a passcode | [`src/Tokens/Auth.php`](php/src/Tokens/Auth.php) | [`src/tokens/auth.ts`](node/src/tokens/auth.ts) |
 | Retrieve a single record | [`src/Texpress/Retrieve.php`](php/src/Texpress/Retrieve.php) | [`src/texpress/retrieve.ts`](node/src/texpress/retrieve.ts) |
 | Search a module | [`src/Texpress/Search.php`](php/src/Texpress/Search.php) | [`src/texpress/search.ts`](node/src/texpress/search.ts) |
 | Sign out (delete a token) | [`src/Tokens/Auth.php`](php/src/Tokens/Auth.php) | [`src/tokens/auth.ts`](node/src/tokens/auth.ts) |
@@ -65,6 +66,7 @@ These cost us time, so they are called out here as well as in the code.
 [search]: https://help.emu.axiell.com/emurestapi/latest/04-Resources-Texpress.html#search
 [override]: https://help.emu.axiell.com/emurestapi/latest/05-Appendices-Override.html
 [delete]: https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#delete
+[passcode]: https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#passcode
 
 ## Setup
 
@@ -76,7 +78,12 @@ cp node/.env.example node/.env   # then fill it in
 ```
 
 `EMUAPI_PORT` can be left empty if your API is served on the default port.
-Credentials are only needed for the integration tests; see below.
+
+To sign in, set either `EMUAPI_PASSCODE`, or `EMUAPI_USER` and
+`EMUAPI_PASSWORD`. When a passcode is set, the examples and the integration
+tests use it. A [passcode][passcode] is a username, password and expiry time,
+encrypted with the tenant's key; whoever runs your EMu REST API builds it for
+you. The mocked tests need neither; see below.
 
 ## PHP
 
@@ -137,7 +144,6 @@ the `php` directory with `composer example`.
 require __DIR__ . '/vendor/autoload.php';
 
 use Dotenv\Dotenv;
-use EMuRestApi\Config;
 use EMuRestApi\Texpress\Retrieve;
 use EMuRestApi\Texpress\Search;
 use EMuRestApi\Tokens\Auth;
@@ -151,10 +157,11 @@ set_exception_handler(function (Throwable $e): void {
 // Nothing in src/ reads .env for you, so load it before calling anything.
 Dotenv::createImmutable(__DIR__)->load();
 
-// 1. Authenticate. setToken() also takes a timeout in minutes (by default
-//    the tenant's own) and renew (default true).
+// 1. Authenticate, with the passcode in .env if there is one, otherwise its
+//    username and password. signIn() keeps the defaults: renew on, and the
+//    tenant's own timeout. setToken() and setTokenWithPasscode() take both.
 $auth = new Auth();
-$auth->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
+$auth->signIn();
 $authToken = $auth->token();
 
 try {
@@ -190,6 +197,10 @@ try {
 }
 ```
 
+`Auth::signIn()` signs in with whatever `.env` holds. To pass a username and
+password or a passcode yourself, or to set a timeout or renew, call
+`setToken()` or `setTokenWithPasscode()` instead.
+
 `Search::resource()` and `Retrieve::record()` both return an array with two
 keys: `data`, the decoded JSON response, and `authToken`, the token for the next
 request. A search match's `data.irn.id` is a URI such as
@@ -211,16 +222,14 @@ imports resolve, and run it from the `node` directory with
 you run it in.
 
 ```ts
-import { credentials } from "./config"
 import { getRecord, irnFromId } from "./texpress/retrieve"
 import { search } from "./texpress/search"
-import { getAuthToken, signOut } from "./tokens/auth"
+import { signIn, signOut } from "./tokens/auth"
 
 async function main(): Promise<void> {
-  // 1. Authenticate. getAuthToken() also takes a timeout in minutes (by
-  //    default the tenant's own) and renew (default true).
-  const { user, password } = credentials()
-  let authToken = await getAuthToken(user, password)
+  // 1. Authenticate, with the passcode in .env if there is one, otherwise its
+  //    username and password.
+  let authToken = await signIn()
 
   try {
     // 2. Search a module. Each form parameter is a { key, value } pair of strings.
@@ -258,6 +267,10 @@ main().catch((error: unknown) => {
 })
 ```
 
+`signIn()` signs in with whatever `.env` holds and resolves to the token. To
+pass a username and password or a passcode yourself, or to set a timeout or
+renew, call `getAuthToken()` or `getAuthTokenWithPasscode()` instead.
+
 `search()` resolves to `{ results, authToken }` and `getRecord()` to
 `{ record, authToken }`; `signOut()` takes the latest `authToken`. A search
 match's `data.irn.id` is a URI such as `emu:/mymuseum/eparties/2361`;
@@ -280,8 +293,10 @@ The tests are the usage examples, so they are written to be read:
 
 - **`*.integration.test.ts` and `tests/Integration`** send real requests. They
   skip themselves unless `.env` holds working credentials, so they are safe to
-  leave in place. `EMUAPI_TEST_IRN` points the retrieve test at a record that
-  exists in your tenant.
+  leave in place. Each kind of sign-in is tested when `.env` holds what it
+  needs, and the other tests sign in the way the examples do.
+  `EMUAPI_TEST_IRN` points the retrieve test at a record that exists in your
+  tenant.
 
 ### Running one test
 

@@ -63,6 +63,18 @@ class Config
     }
 
     /**
+     * The passcode the examples sign in with, or null when EMUAPI_PASSCODE is
+     * not set. When it is set, the examples use it instead of EMUAPI_USER and
+     * EMUAPI_PASSWORD.
+     */
+    public static function passcode(): ?string
+    {
+        $value = $_ENV['EMUAPI_PASSCODE'] ?? getenv('EMUAPI_PASSCODE') ?: '';
+
+        return empty($value) ? null : (string) $value;
+    }
+
+    /**
      * The base URI of the API, with the port appended only when one is configured.
      *
      * EMu installations behind a reverse proxy are often served on the default
