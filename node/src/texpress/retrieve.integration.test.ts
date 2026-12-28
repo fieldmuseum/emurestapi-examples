@@ -8,7 +8,7 @@
  */
 
 import { hasLiveCredentials } from "../testHelpers"
-import { getAuthToken, signOut } from "../tokens/auth"
+import { signIn, signOut } from "../tokens/auth"
 import { getRecord } from "./retrieve"
 
 const describeLive = hasLiveCredentials() ? describe : describe.skip
@@ -23,10 +23,7 @@ describeLive("against a live EMu", () => {
   })
 
   test("getRecord() returns record data", async () => {
-    authToken = await getAuthToken(
-      process.env.EMUAPI_USER as string,
-      process.env.EMUAPI_PASSWORD as string,
-    )
+    authToken = await signIn()
 
     const irn = process.env.EMUAPI_TEST_IRN ?? "1"
     const returnFields = ["id", "data.RightsAcknowledgeLocal", "data.MulDescription"]

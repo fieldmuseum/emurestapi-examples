@@ -22,7 +22,7 @@ afterEach(function () {
 test('test that resource() returns a response body with results', function () {
     // First, get the auth token
     $auth = new Auth();
-    $auth->setToken($_ENV['EMUAPI_USER'], $_ENV['EMUAPI_PASSWORD']);
+    $auth->signIn();
     $authToken = $this->authToken = $auth->token();
     expect($authToken)->not->toBeEmpty();
     expect($authToken)->toContain('Bearer');

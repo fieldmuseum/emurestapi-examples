@@ -6,19 +6,17 @@
  * Copy .env.example to .env and fill it in, then run: npm run example
  */
 
-import { credentials } from "./config"
 import { getRecord, irnFromId } from "./texpress/retrieve"
 import { search } from "./texpress/search"
 import type { SearchParam } from "./texpress/types"
-import { getAuthToken, signOut } from "./tokens/auth"
+import { signIn, signOut } from "./tokens/auth"
 
 async function main(): Promise<void> {
-  const { user, password } = credentials()
-
-  // 1. Authenticate. `renew` is on by default, so every response from here on
-  //    carries a fresh token with an updated expiry. No timeout is passed, so
-  //    the tenant's default applies.
-  let authToken = await getAuthToken(user, password)
+  // 1. Authenticate, with the passcode in .env if there is one, otherwise its
+  //    username and password. `renew` is on by default, so every response from
+  //    here on carries a fresh token with an updated expiry. No timeout is
+  //    passed, so the tenant's default applies.
+  let authToken = await signIn()
   console.log("got a token:", `${authToken.slice(0, 20)}...`)
 
   try {

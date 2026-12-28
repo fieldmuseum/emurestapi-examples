@@ -36,6 +36,11 @@ function fakeEmuEnv(): void
     $_ENV['EMUAPI_URL'] = 'http://emu.example.test';
     $_ENV['EMUAPI_PORT'] = '8080';
     $_ENV['EMUAPI_TENANT'] = 'mymuseum';
+    $_ENV['EMUAPI_USER'] = 'username';
+    $_ENV['EMUAPI_PASSWORD'] = 'password';
+    // Clear any passcode from a real .env, so the unit tests behave the same
+    // whatever it holds.
+    unset($_ENV['EMUAPI_PASSCODE']);
 }
 
 /**
@@ -66,19 +71,28 @@ function resetEmuApi(): void
     Config::useTestHandler(null);
 }
 
+/** Whether a username and password are missing. */
+function missingPassword(): bool
+{
+    return empty($_ENV['EMUAPI_USER']) || empty($_ENV['EMUAPI_PASSWORD']);
+}
+
+/** Whether a passcode is missing. */
+function missingPasscode(): bool
+{
+    return empty($_ENV['EMUAPI_PASSCODE']);
+}
+
 /**
- * Whether live credentials are configured. The integration tests skip
- * themselves when they are not; see php/.env.example.
+ * Whether live credentials are missing: the API's address and tenant, and a
+ * passcode or a username and password. The integration tests skip themselves
+ * when they are; see php/.env.example.
  */
 function missingLiveCredentials(): bool
 {
-    foreach (['EMUAPI_URL', 'EMUAPI_TENANT', 'EMUAPI_USER', 'EMUAPI_PASSWORD'] as $name) {
-        if (empty($_ENV[$name])) {
-            return true;
-        }
-    }
-
-    return false;
+    return empty($_ENV['EMUAPI_URL'])
+        || empty($_ENV['EMUAPI_TENANT'])
+        || (missingPasscode() && missingPassword());
 }
 
 /** The message shown when an integration test is skipped. */

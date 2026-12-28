@@ -8,11 +8,18 @@
 
 import "dotenv/config"
 
-/** Settings the examples read, pointing at a host that does not exist. */
+/**
+ * Settings the examples read, pointing at a host that does not exist. Any
+ * passcode from a real .env is cleared, so the mocked tests behave the same
+ * whatever .env holds.
+ */
 export function useFakeEnv(): void {
   process.env.EMUAPI_URL = "http://emu.example.test"
   process.env.EMUAPI_PORT = "8080"
   process.env.EMUAPI_TENANT = "mymuseum"
+  process.env.EMUAPI_USER = "username"
+  process.env.EMUAPI_PASSWORD = "password"
+  delete process.env.EMUAPI_PASSCODE
 }
 
 export interface MockResponseInit {
@@ -60,12 +67,23 @@ export function headerSent(spy: jest.SpyInstance, name: string, index = 0): stri
   return headers?.[name]
 }
 
+const isSet = (name: string): boolean => Boolean(process.env[name])
+
+/** Whether a username and password are configured. */
+export function hasPassword(): boolean {
+  return isSet("EMUAPI_USER") && isSet("EMUAPI_PASSWORD")
+}
+
+/** Whether a passcode is configured. */
+export function hasPasscode(): boolean {
+  return isSet("EMUAPI_PASSCODE")
+}
+
 /**
- * Whether live credentials are configured. The integration tests skip
+ * Whether live credentials are configured: the API's address and tenant, and
+ * a passcode or a username and password. The integration tests skip
  * themselves when they are not; see node/.env.example.
  */
 export function hasLiveCredentials(): boolean {
-  return ["EMUAPI_URL", "EMUAPI_TENANT", "EMUAPI_USER", "EMUAPI_PASSWORD"].every((name) =>
-    Boolean(process.env[name]),
-  )
+  return isSet("EMUAPI_URL") && isSet("EMUAPI_TENANT") && (hasPasscode() || hasPassword())
 }

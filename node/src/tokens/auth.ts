@@ -1,6 +1,10 @@
 /**
  * This file shows how to get a JWT for authentication to the EMu REST API.
  *
+ * There are two ways to sign in: with a username and password, getAuthToken(),
+ * or with a passcode, getAuthTokenWithPasscode(). signIn() uses whichever your
+ * .env holds.
+ *
  * A key thing to note is that when you do a POST request to get the Bearer token,
  * you'll need to get the token from the "Authorization" response header. Don't look
  * in the response body.
@@ -20,9 +24,16 @@
  * Leave the timeout out unless you have a reason to change it. The server
  * grants whatever you ask for, so a long timeout holds a session that long.
  * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#username-password
+ * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#passcode
  */
 
-import { REQUEST_TIMEOUT_MS, httpError, tenantUrl } from "../config"
+import {
+  REQUEST_TIMEOUT_MS,
+  configuredPasscode,
+  credentials,
+  httpError,
+  tenantUrl,
+} from "../config"
 
 /**
  * Gets an auth token from your tenant.
@@ -46,8 +57,60 @@ export async function getAuthToken(
   if (!password) throw new Error("no password provided!")
 
   // Send a timeout only when one was asked for, so the tenant's default applies.
-  const body = { username: user, password: password, renew: renew, timeout: timeout }
+  return requestToken({ username: user, password: password, renew: renew, timeout: timeout })
+}
 
+/**
+ * Gets an auth token with a passcode instead of a username and password.
+ *
+ * A passcode is a username, password and expiry time, encrypted with the
+ * tenant's passcodeKey. A system administrator builds it and gives it to you,
+ * so you can sign in without being given the password. It stops working at
+ * its expiry time, and the administrator can revoke it sooner.
+ * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#passcode
+ *
+ * @param passcode The passcode, exactly as the administrator gave it to you
+ * @param timeout Idle time in minutes before the token expires. Leave it out to
+ *   use the tenant's default (`timeout` in tenants.conf). The server does not
+ *   cap it, so keep it short.
+ * @param renew Whether new tokens should be generated with each request
+ *
+ * @returns The value of the Authorization response header, e.g. "Bearer eyJ..."
+ */
+export async function getAuthTokenWithPasscode(
+  passcode: string,
+  timeout?: number,
+  renew: boolean = true,
+): Promise<string> {
+  if (!passcode) throw new Error("no passcode provided!")
+
+  // The passcode takes the place of the username and password: send neither.
+  return requestToken({ passcode: passcode, renew: renew, timeout: timeout })
+}
+
+/**
+ * Signs in with whatever .env holds: EMUAPI_PASSCODE when it is set, otherwise
+ * EMUAPI_USER and EMUAPI_PASSWORD. The example and the integration tests use
+ * this, so they run with either kind of sign-in. Both options keep their
+ * defaults: renew on, and the tenant's own timeout.
+ *
+ * @returns The value of the Authorization response header, e.g. "Bearer eyJ..."
+ */
+export async function signIn(): Promise<string> {
+  const passcode = configuredPasscode()
+  if (passcode) return getAuthTokenWithPasscode(passcode)
+
+  const { user, password } = credentials()
+  return getAuthToken(user, password)
+}
+
+/**
+ * Sends a sign-in request and reads the token from the response.
+ *
+ * @param body The credentials (a username and password, or a passcode), plus
+ *   renew and, when one was asked for, timeout
+ */
+async function requestToken(body: object): Promise<string> {
   const response = await fetch(tenantUrl("tokens"), {
     method: "POST",
     headers: {

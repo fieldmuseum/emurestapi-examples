@@ -3,6 +3,10 @@
 /**
  * This file shows how to get a JWT for authentication to the EMu REST API.
  *
+ * There are two ways to sign in: with a username and password, setToken(), or
+ * with a passcode, setTokenWithPasscode(). signIn() uses whichever your .env
+ * holds.
+ *
  * A key thing to note is that when you do a POST request to get the Bearer token,
  * you'll need to get the token from the "Authorization" response header. Don't look
  * in the response body.
@@ -22,6 +26,7 @@
  * Leave the timeout out unless you have a reason to change it. The server
  * grants whatever you ask for, so a long timeout holds a session that long.
  * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#username-password
+ * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#passcode
  */
 
 namespace EMuRestApi\Tokens;
@@ -71,16 +76,82 @@ class Auth
             throw new InvalidArgumentException("no password provided!");
         }
 
+        $this->requestToken([
+            'username' => $username,
+            'password' => $password,
+        ], $timeout, $renew);
+    }
+
+    /**
+     * Sets an authorization token from the emurestapi, signing in with a
+     * passcode instead of a username and password.
+     *
+     * A passcode is a username, password and expiry time, encrypted with the
+     * tenant's passcodeKey. A system administrator builds it and gives it to
+     * you, so you can sign in without being given the password. It stops
+     * working at its expiry time, and the administrator can revoke it sooner.
+     * @link https://help.emu.axiell.com/emurestapi/latest/04-Resources-Tokens.html#passcode
+     *
+     * @param string $passcode
+     *   The passcode, exactly as the administrator gave it to you
+     * @param int|null $timeout
+     *   Idle time in minutes before the token expires. Leave it out to use the
+     *   tenant's default (`timeout` in tenants.conf). The server does not cap
+     *   it, so keep it short.
+     * @param bool $renew
+     *   Whether new tokens should be generated with each request
+     *
+     * @throws InvalidArgumentException When the passcode is missing
+     * @throws RuntimeException When the API cannot be reached or rejects the request
+     */
+    public function setTokenWithPasscode(string $passcode, ?int $timeout = null, bool $renew = true): void
+    {
+        if (empty($passcode)) {
+            throw new InvalidArgumentException("no passcode provided!");
+        }
+
+        // The passcode takes the place of the username and password: send neither.
+        $this->requestToken(['passcode' => $passcode], $timeout, $renew);
+    }
+
+    /**
+     * Signs in with whatever .env holds: EMUAPI_PASSCODE when it is set,
+     * otherwise EMUAPI_USER and EMUAPI_PASSWORD. The example and the
+     * integration tests use this, so they run with either kind of sign-in.
+     * Both options keep their defaults: renew on, and the tenant's own timeout.
+     *
+     * @throws RuntimeException When neither is set, or the API rejects the request
+     */
+    public function signIn(): void
+    {
+        $passcode = Config::passcode();
+        if ($passcode !== null) {
+            $this->setTokenWithPasscode($passcode);
+
+            return;
+        }
+
+        $this->setToken(Config::required('EMUAPI_USER'), Config::required('EMUAPI_PASSWORD'));
+    }
+
+    /**
+     * Sends a sign-in request and keeps the token from the response.
+     *
+     * @param array<string, string> $credentials
+     *   A username and password, or a passcode
+     * @param int|null $timeout
+     * @param bool $renew
+     *
+     * @throws RuntimeException When the API cannot be reached or rejects the request
+     */
+    private function requestToken(array $credentials, ?int $timeout, bool $renew): void
+    {
         $headers = [
             'Content-Type' => 'application/json',
             'Prefer' => 'representation=minimal',
         ];
 
-        $bodyData = [
-            'username' => $username,
-            'password' => $password,
-            'renew' => $renew,
-        ];
+        $bodyData = $credentials + ['renew' => $renew];
 
         // Send a timeout only when one was asked for, so the tenant's default applies.
         if ($timeout !== null) {
